@@ -10,7 +10,8 @@ import unittest
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from sediment_installer.visualization import (  # noqa: E402
-    VISIT_INSTALLER_SHA256, install_visit, platform_tag, visit_manifest,
+    SYSTEM_LIBRARIES, VISIT_INSTALLER_SHA256, VISIT_VERSION, add_system_libraries, install_visit,
+    platform_choice, platform_tag, visit_manifest,
 )
 
 spec = importlib.util.spec_from_file_location("postprocess", REPO / "postprocess.py")
@@ -27,9 +28,30 @@ class PlatformTests(unittest.TestCase):
     def test_no_debian_lineage_guess(self):
         for release in ({"ID": "ubuntu", "VERSION_ID": "20.04", "ID_LIKE": "debian"},
                         {"ID": "unknown", "ID_LIKE": "debian"},
-                        {"ID": "debian", "VERSION_ID": "13"}):
+                        {"ID": "debian", "VERSION_ID": "11"},
+                        {"ID": "debian"},
+                        {"ID": "linuxmint", "VERSION_ID": "21", "UBUNTU_CODENAME": "vanessa"},
+                        {"ID": "linuxmint", "VERSION_ID": "5", "DEBIAN_CODENAME": "bullseye"},
+                        {"ID": "linuxmint", "VERSION_ID": "9", "DEBIAN_CODENAME": "nonesuch"}):
             with self.assertRaises(ValueError):
                 platform_tag(release)
+
+    def test_a_newer_release_gets_the_newest_build_of_its_family_and_says_so(self):
+        cases = [
+            ({"ID": "debian", "VERSION_ID": "12"}, ("debian12", False)),
+            ({"ID": "debian", "VERSION_ID": "13", "VERSION_CODENAME": "trixie"}, ("debian12", True)),
+            ({"ID": "debian", "VERSION_CODENAME": "forky"}, ("debian12", True)),
+            ({"ID": "debian", "VERSION_CODENAME": "sid"}, ("debian12", True)),
+            ({"ID": "ubuntu", "VERSION_ID": "24.04"}, ("ubuntu24", False)),
+            ({"ID": "ubuntu", "VERSION_ID": "23.10"}, ("ubuntu22", True)),
+            ({"ID": "ubuntu", "VERSION_ID": "26.04"}, ("ubuntu24", True)),
+            ({"ID": "linuxmint", "VERSION_ID": "22.3", "UBUNTU_CODENAME": "noble"}, ("ubuntu24", False)),
+            ({"ID": "linuxmint", "VERSION_ID": "23", "UBUNTU_CODENAME": "resolute"}, ("ubuntu24", True)),
+            ({"ID": "linuxmint", "VERSION_ID": "7", "DEBIAN_CODENAME": "trixie"}, ("debian12", True)),
+        ]
+        for release, expected in cases:
+            with self.subTest(release=release):
+                self.assertEqual(platform_choice(release), expected)
 
     def test_exact_manifest(self):
         self.assertEqual(len(VISIT_INSTALLER_SHA256), 64)
@@ -170,3 +192,87 @@ class ManifestTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SystemLibraryTests(unittest.TestCase):
+    """What a newer release lacks is added from the base's package; nothing is downloaded."""
+
+    def _visit(self, root: Path) -> tuple[Path, Path]:
+        destination = root / "apps" / f"visit-{VISIT_VERSION}-ubuntu24"
+        lib = destination / VISIT_VERSION / "linux-x86_64" / "lib"
+        lib.mkdir(parents=True)
+        for program in ("mdserver", "engine_ser"):
+            (lib.parent / "bin").mkdir(parents=True, exist_ok=True)
+            (lib.parent / "bin" / program).write_text("")
+        (destination / "bin").mkdir()
+        (destination / "bin" / "visit").write_text("")
+        return destination / "bin" / "visit", lib
+
+    def test_a_lacking_library_is_added_to_visits_own_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            launcher, lib = self._visit(Path(tmp))
+            urls, sha256, member = SYSTEM_LIBRARIES["ubuntu24"]["libxml2.so.2"]
+            fetched, unpacked = [], []
+
+            def download(address, digest, cache_path):
+                fetched.append((address, digest, cache_path))
+                if address == urls[0]:
+                    raise OSError("The read operation timed out")
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path.write_text("deb")
+                return cache_path
+
+            def run(argv, cwd=None, log=None, env=None):
+                unpacked.append(argv)
+                library = Path(argv[-1]) / member
+                library.parent.mkdir(parents=True)
+                library.write_text("the library")
+
+            def ldd(program, library_folder):
+                self.assertEqual(library_folder, lib)
+                if (library_folder / "libxml2.so.2").is_file():
+                    return "\tlibxml2.so.2 => " + str(library_folder / "libxml2.so.2") + "\n"
+                return "\tlibxml2.so.2 => not found\n"
+
+            self.assertEqual(add_system_libraries(launcher, "ubuntu24", download, run, ldd), [])
+            self.assertEqual((lib / "libxml2.so.2").read_text(), "the library")
+            self.assertEqual([(a, d) for a, d, _ in fetched], [(u, sha256) for u in urls])
+            self.assertEqual(fetched[-1][2], Path(tmp) / "cache" / urls[0].rsplit("/", 1)[-1])
+            self.assertEqual(unpacked[0][:2], ["dpkg-deb", "-x"])
+            self.assertEqual(list(lib.glob("*.part")), [])
+
+    def test_nothing_is_fetched_where_the_system_has_the_library_or_the_build_needs_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            launcher, lib = self._visit(Path(tmp))
+
+            def refuse(*_args, **_kwargs):
+                raise AssertionError("nothing may be downloaded or unpacked")
+
+            def found(program, library_folder):
+                return "\tlibxml2.so.2 => /usr/lib/x86_64-linux-gnu/libxml2.so.2\n"
+
+            self.assertEqual(add_system_libraries(launcher, "ubuntu24", refuse, refuse, found), [])
+            self.assertEqual(add_system_libraries(launcher, "ubuntu22", refuse, refuse, refuse), [])
+            self.assertFalse((lib / "libxml2.so.2").exists())
+
+    def test_what_the_added_library_needs_itself_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            launcher, lib = self._visit(Path(tmp))
+            member = SYSTEM_LIBRARIES["debian12"]["libxml2.so.2"][2]
+
+            def download(address, digest, cache_path):
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path.write_text("deb")
+                return cache_path
+
+            def run(argv, cwd=None, log=None, env=None):
+                (Path(argv[-1]) / member).parent.mkdir(parents=True)
+                (Path(argv[-1]) / member).write_text("the library")
+
+            def ldd(program, library_folder):
+                if (library_folder / "libxml2.so.2").is_file():
+                    return "\tlibicuuc.so.72 => not found\n"
+                return "\tlibxml2.so.2 => not found\n"
+
+            self.assertEqual(add_system_libraries(launcher, "debian12", download, run, ldd),
+                             ["libicuuc.so.72"])

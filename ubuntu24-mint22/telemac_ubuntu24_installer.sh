@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # TELEMAC-MASCARET (+ optional SALOME) installer for Linux Mint 22 / Ubuntu 24.04 (noble)
+# and newer releases of them (Ubuntu 24.10 to 26.04, Linux Mint 23). The newer
+# releases were checked against their package lists, not by a full installation.
 #
 # Copyright (C) 2026 Sebastian Schwindt
 #
@@ -21,7 +23,7 @@
 # systems unless you have authorization, backups, and a tested recovery plan.
 #
 # Installs:
-#   1. TELEMAC and dependencies (default tag: v9.1.1)
+#   1. TELEMAC and dependencies (default tag: v9.1.2)
 #   2. (Optionally) SALOME into ROOT_DIR/salome, used for the GUI / mesh tools
 #
 # MED files (SALOME compatibility):
@@ -39,7 +41,7 @@
 # Usage examples:
 #   chmod +x telemac_ubuntu24_installer.sh
 #   ./telemac_ubuntu24_installer.sh
-#   ./telemac_ubuntu24_installer.sh --root "$HOME/opt" --tag v9.1.1
+#   ./telemac_ubuntu24_installer.sh --root "$HOME/opt" --tag v9.1.2
 #   ./telemac_ubuntu24_installer.sh --salome-tar ~/Downloads/SALOME-9.15.0.tar.gz
 #   ./telemac_ubuntu24_installer.sh --salome-tar SALOME-9.15.0.tar.gz --salome-md5 SALOME-9.15.0.tar.gz.md5
 #
@@ -181,7 +183,7 @@ Usage: $0 [options]
 
 Options:
   --root DIR             Installation root directory (default: \$HOME/opt)
-  --tag TAG              TELEMAC git tag or branch to checkout (default: v9.1.1)
+  --tag TAG              TELEMAC git tag or branch to checkout (default: v9.1.2)
   --repo URL             TELEMAC git repository URL
                          (default: https://gitlab.pam-retd.fr/otm/telemac-mascaret.git)
 
@@ -203,7 +205,7 @@ EOF
 
 # Defaults
 ROOT_DIR="${ROOT_DIR:-$HOME/opt}"
-TELEMAC_TAG="${TELEMAC_TAG:-v9.1.1}"
+TELEMAC_TAG="${TELEMAC_TAG:-v9.1.2}"
 TELEMAC_REPO="${TELEMAC_REPO:-https://gitlab.pam-retd.fr/otm/telemac-mascaret.git}"
 
 SALOME_TAR="${SALOME_TAR:-}"
@@ -257,7 +259,7 @@ apt_install_deps_telemac() {
     openmpi-bin libopenmpi-dev \
     libhdf5-openmpi-dev \
     libmedc-dev libmed-dev libmedimport-dev libmed-tools \
-    libmetis-dev libparmetis-dev \
+    libmetis-dev \
     libmumps-dev libscalapack-openmpi-dev \
     libblas-dev liblapack-dev \
     wget curl

@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import sys
 
-from .core import (InstallError, capture, checked_download, claim_prefix,
+from .core import (DOWNLOAD_EXIT, DownloadFailed, InstallError, capture, checked_download, claim_prefix,
                    clean_environment, run, safe_extract_tar, sha256, write_generated)
 
 REPO = Path(__file__).resolve().parent.parent
@@ -33,6 +33,11 @@ GUI_PACKAGES = [
     "libxkbcommon0", "libxkbcommon-x11-0", "libx11-6", "libx11-xcb1", "libxext6",
     "libxfixes3", "libxi6", "libegl1", "libgl1", "libxml2",
 ]
+#: Packages left out where the release does not offer them by this name, with the reason.
+NOT_OFFERED_ON_NEWER = {
+    "libxml2": "Ubuntu 26.04 offers libxml2-16 instead; VisIt gets the libxml2.so.2 it "
+               "needs from the build's base release, added to VisIt's own folder",
+}
 CORE_ARTIFACTS = {
     "OpenFOAM-v2406": ("https://dl.openfoam.com/source/v2406/OpenFOAM-v2406.tgz",
                       "8d1450fb89eec1e7cecc55c3bb7bc486ccbf63d069379d1d5d7518fa16a4686a"),
@@ -433,11 +438,48 @@ def write_receipt(prefix, args, tag, library):
     target.write_text(json.dumps(receipt, indent=2) + "\n")
 
 
+def _offered(name: str) -> bool:
+    """Whether the package sources of this system offer a package of this name."""
+    result = subprocess.run(["apt-cache", "show", "--no-all-versions", name], env=clean_environment(),
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
+    if result.returncode == 0 and result.stdout.strip():
+        return True
+    print(f"Note: this system does not offer {name}, which is left out: {NOT_OFFERED_ON_NEWER[name]}.")
+    return False
+
+
+def _ldd(program: Path, library_folder: Path) -> str:
+    """What ``ldd`` says of *program* with *library_folder* first, as VisIt's launcher puts it."""
+    env = {**clean_environment(), "LD_LIBRARY_PATH": str(library_folder)}
+    result = subprocess.run(["ldd", str(program)], env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, errors="replace")
+    return result.stdout
+
+
+def _smoke_passed(log: Path) -> bool:
+    """Whether a smoke log shows the water-level BC loaded and no fatal error."""
+    if not log.is_file():
+        return False
+    text = log.read_text(errors="replace")
+    return "waterLevel BC on" in text and "FOAM FATAL" not in text
+
+
 def smoke_baw(prefix, bashrc, args):
     source = prefix / "cases/baw-interFoam"
     target = prefix / "runs/baw-smoke"
     if target.exists():
-        raise InstallError("Smoke-run directory already exists; preserve it and choose a new prefix")
+        # A repeated installation in the same prefix reaches this step again. A smoke
+        # run that passed is not repeated; one that failed or was interrupted is kept
+        # beside the new one for inspection, never deleted.
+        if _smoke_passed(target / "log.smoke"):
+            print(f"BAW smoke run passed earlier: {target}")
+            return
+        stamp = 1
+        while target.with_name(f"baw-smoke.failed-{stamp}").exists():
+            stamp += 1
+        aside = target.with_name(f"baw-smoke.failed-{stamp}")
+        target.rename(aside)
+        print(f"Earlier BAW smoke run did not pass; kept as {aside}")
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, target)
     for item in (target / "0/bak").iterdir():
@@ -450,9 +492,12 @@ def smoke_baw(prefix, bashrc, args):
     for command in (["checkMesh", "-constant"], ["setFields"], ["timeout", "10m", "interFoam"]):
         foam_command(bashrc, prefix, command, args.jobs, cwd=target,
                      log=target / "log.smoke")
-    text = (target / "log.smoke").read_text(errors="replace")
-    if "waterLevel BC on" not in text or "FOAM FATAL" in text:
-        raise InstallError("BAW smoke did not demonstrate the loaded water-level BC")
+    if not _smoke_passed(target / "log.smoke"):
+        log = target / "log.smoke"
+        tail = log.read_text(errors="replace").splitlines()[-15:] if log.is_file() else []
+        raise InstallError("BAW smoke did not demonstrate the loaded water-level BC; "
+                           f"see {log}. Its last lines:\n"
+                           + "\n".join(tail))
 
 
 def install(args):
@@ -470,11 +515,21 @@ def install(args):
             raise InstallError("--source-cache applies to source builds, not --reuse-openfoam")
         if not args.source_cache.is_dir():
             raise InstallError(f"Archive cache directory not found: {args.source_cache}")
-    from .visualization import platform_tag, install_visit
+    from .visualization import add_system_libraries, install_visit, platform_choice
     os_release = read_os_release()
     if os_release.get("ID") not in ("debian", "ubuntu", "linuxmint") and not {"debian", "ubuntu"}.intersection(os_release.get("ID_LIKE", "").split()):
         raise InstallError("Requires Debian or a Debian/Ubuntu derivative with apt-get")
-    tag = None if args.skip_visualization else args.visit_platform or platform_tag(os_release)
+    newer = False
+    if args.skip_visualization:
+        tag = None
+    elif args.visit_platform:
+        tag = args.visit_platform
+    else:
+        tag, newer = platform_choice(os_release)
+    if newer:
+        print(f"Note: {os_release.get('PRETTY_NAME') or os_release.get('ID')} is newer than the "
+              f"release of the VisIt build {tag}, which is used; it was checked against the "
+              "package lists of this release, not by a full installation.")
     prefix = args.prefix.expanduser().absolute()
     if "microsoft" in platform.release().lower() and str(prefix).startswith("/mnt/"):
         raise InstallError("Build inside the WSL Linux filesystem, not /mnt/c (use default prefix)")
@@ -483,7 +538,8 @@ def install(args):
     if not args.reuse_openfoam and shutil.disk_usage(prefix).free < 15 * 1024 ** 3:
         raise InstallError("Core source compilation needs at least 15 GiB free; 20+ GiB recommended")
     if args.install_system_packages:
-        packages = BUILD_PACKAGES + ([] if args.skip_visualization else GUI_PACKAGES)
+        packages = [name for name in BUILD_PACKAGES + ([] if args.skip_visualization else GUI_PACKAGES)
+                    if name not in NOT_OFFERED_ON_NEWER or _offered(name)]
         run(["sudo", "apt-get", "update"], env=clean_environment())
         run(["sudo", "apt-get", "install", "-y", "--no-install-recommends", *packages], env=clean_environment())
     for tool in ("git", "gcc", "g++", "make", "flex", "bison", "cmake", "mpirun"):
@@ -515,6 +571,12 @@ def install(args):
     def visualization_run(argv, cwd=None, log=None, env=None):
         run(argv, cwd=cwd, log=log, env=clean_environment())
     visit = None if args.skip_visualization else install_visit(prefix, tag, checked_download, visualization_run)
+    if visit is not None:
+        missing = add_system_libraries(visit, tag, checked_download, visualization_run, _ldd)
+        if missing:
+            # VisIt is an addition: the OpenFOAM build before it stays valid.
+            print("Warning: VisIt still lacks " + ", ".join(missing) + " and may not start; "
+                  "see logs/visit-libraries.log.")
     write_launchers(prefix, bashrc, visit, args.jobs)
     prepare_cases(prefix, baw, args)
     if args.smoke_test:
@@ -535,6 +597,9 @@ def main(argv=None):
     try:
         install(args)
         return 0
+    except DownloadFailed as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return DOWNLOAD_EXIT
     except (RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1

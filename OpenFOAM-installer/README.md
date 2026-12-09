@@ -1,6 +1,6 @@
 # OpenFOAM sediment stack
 
-One installer for **Debian 12 / Ubuntu 22.04 or 24.04 / matching derivatives**, and **Windows via WSL2 + WSLg** (x86-64). Builds OpenCFD **v2406**, Olsen's `sediDriftFoam` and `sediDriftFoam2`, a separate experimental `sediDriftFoam2Rating`, and BAW's boundary library; installs distribution ParaView and official VisIt **3.5.0**. Requires internet, a normal user with sudo, ~20 GiB free, and preferably 8 GiB RAM. Core compilation can take hours.
+One installer for **Debian 12 / Ubuntu 22.04 or 24.04 / matching derivatives** and newer releases of them (see below), and **Windows via WSL2 + WSLg** (x86-64). Builds OpenCFD **v2406**, Olsen's `sediDriftFoam` and `sediDriftFoam2`, a separate experimental `sediDriftFoam2Rating`, and BAW's boundary library; installs distribution ParaView and official VisIt **3.5.0**. Requires internet, a normal user with sudo, ~20 GiB free, and preferably 8 GiB RAM. Core compilation can take hours.
 
 ## Install
 
@@ -16,6 +16,8 @@ python3 install.py --install-system-packages --examples --smoke-test
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -InstallSystemPackages -Examples -SmokeTest
 ```
 WSL2 performs the build; WSLg displays both Linux visualization GUIs. Debian 12 WSL users can add `-Distro Debian`. This is not a native MSVC/MinGW build. [WSL setup](https://learn.microsoft.com/windows/wsl/install).
+
+**Newer releases** (Debian 13, Ubuntu 24.10 to 26.04, Linux Mint 23, LMDE 7) use the VisIt build of the newest older release and say so; they were checked against their package lists, not by a full installation. Where the release does not offer `libxml2` by that name (Ubuntu 26.04 calls it `libxml2-16`), it is left out of the system packages, and the `libxml2.so.2` that VisIt needs is taken from the latest security update of Ubuntu 24.04 (on Debian testing, of Debian 12; SHA-256 pinned) into VisIt's own folder. OpenFOAM v2406 compiled with the GCC 15 of Ubuntu 26.04 was not tested.
 
 Use `--dry-run` / `-DryRun` to preview; `--jobs 4` / `-Jobs 4` limits compilation. Already have v2406? Add `--reuse-openfoam /usr/lib/openfoam/openfoam2406/etc/bashrc` (Windows: `-ReuseOpenfoam` with the Linux path). No existing OpenFOAM, login files, or user cases are replaced; interrupted builds retain logs/cache. Use a new `--prefix` when changing installer/toolchain pins.
 

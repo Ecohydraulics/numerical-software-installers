@@ -6,7 +6,7 @@ This repository provides auto-installer scripts and helper files for open-source
 
 ### `debian12/`
 
-TELEMAC-MASCARET (+ optional SALOME) installer for Debian 12:
+TELEMAC-MASCARET (+ optional SALOME) installer for Debian 12 and newer Debian releases (Debian 13 trixie, LMDE 7). It builds TELEMAC v9.1.2 unless `--tag` names another version:
 
 - `telemac_debian12_installer.sh` - installs TELEMAC and its dependencies, and optionally SALOME with MED libraries wired into TELEMAC.
 - `pysource.debian12.sh` - Python source (environment activation) file for the compiled TELEMAC installation.
@@ -14,7 +14,7 @@ TELEMAC-MASCARET (+ optional SALOME) installer for Debian 12:
 
 ### `ubuntu24-mint22/`
 
-TELEMAC-MASCARET (+ optional SALOME) installer for Ubuntu 24.04 (noble) and Linux Mint 22:
+TELEMAC-MASCARET (+ optional SALOME) installer for Ubuntu 24.04 (noble) and Linux Mint 22, and for newer releases of them (Ubuntu 24.10 to 26.04, Linux Mint 23). It builds TELEMAC v9.1.2 unless `--tag` names another version:
 
 - `telemac_ubuntu24_installer.sh` - installs TELEMAC and its dependencies, and optionally SALOME.
 - `pysource.mint22.sh` - Python source (environment activation) file for the compiled TELEMAC installation.
@@ -27,7 +27,7 @@ TELEMAC-MASCARET (+ optional SALOME) installer for Ubuntu 24.04 (noble) and Linu
 
 ### `OpenFOAM-installer/`
 
-- `install_openfoam.sh` - autoinstaller for OpenFOAM v2406, including Nils Reidar Olsen's [sediDriftFoam](https://www.pvv.ntnu.no/~nilsol/sediDriftFoam/) (see [Olsen et al. 2023](https://doi.org/10.2166/hydro.2023.309)) and [sediDriftFoam2](https://www.pvv.ntnu.no/~nilsol/sediDriftFoam2) (see [Olsen 2025](https://doi.org/10.2166/hydro.2025.059)) codes, and [BAW's stage-discharge relation](https://github.com/baw-de/HydBCsForOF) outflow condition (see also [Thorenz 2024](https://doi.org/10.3929/ethz-b-000675949))
+- `install.py` (Linux) and `install.ps1` (Windows through WSL2) - installer for OpenFOAM v2406, including Nils Reidar Olsen's [sediDriftFoam](https://www.pvv.ntnu.no/~nilsol/sediDriftFoam/) (see [Olsen et al. 2023](https://doi.org/10.2166/hydro.2023.309)) and [sediDriftFoam2](https://www.pvv.ntnu.no/~nilsol/sediDriftFoam2) (see [Olsen 2025](https://doi.org/10.2166/hydro.2025.059)) codes, and [BAW's stage-discharge relation](https://github.com/baw-de/HydBCsForOF) outflow condition (see also [Thorenz 2024](https://doi.org/10.3929/ethz-b-000675949)), with ParaView and VisIt 3.5.0. See [OpenFOAM-installer/README.md](OpenFOAM-installer/README.md).
 
 
 ### `reef3d-installer/`
@@ -54,6 +54,10 @@ Make an installer executable and run it, for example:
 chmod +x telemac_debian12_installer.sh
 ./telemac_debian12_installer.sh
 ```
+
+### Newer releases
+
+A release newer than the ones a folder is named for uses the scripts of the newest older one: Debian 13 and later the scripts in `debian12/`, Ubuntu 24.10 to 26.04 and Linux Mint 23 the scripts in `ubuntu24-mint22/`. These releases were checked against their package lists, not by a full installation. Debian 13 and Ubuntu 26.04 no longer offer ParMETIS, which the TELEMAC build does not use, so the scripts no longer install it. On Ubuntu 26.04, VisIt 3.5.0 (built for Ubuntu 24.04) needs `libxml2.so.2`, which 26.04 replaced by `libxml2.so.16`; the OpenFOAM installer adds the library of Ubuntu 24.04 (on Debian testing, of Debian 12) to VisIt's own folder, from their latest security update.
 
 ## Warning
 

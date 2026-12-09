@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# TELEMAC-MASCARET + SALOME installer for Debian 12
+# TELEMAC-MASCARET + SALOME installer for Debian 12 and newer releases (Debian 13
+# trixie, LMDE 7). Debian 13 was checked against its package lists, not by a full
+# installation.
 #
 # Copyright (C) 2026 Sebastian Schwindt
 #
@@ -21,14 +23,14 @@
 # systems unless you have authorization, backups, and a tested recovery plan.
 #
 # Installs:
-#   1. TELEMAC and dependencies
+#   1. TELEMAC and dependencies (default tag: v9.1.2)
 #   2. (Optionally) SALOME into ROOT_DIR/salome, with MED libraries wired into TELEMAC
 #
 # Usage examples:
 #   chmod +x install_telemac_debian12.sh
 #   ./install_telemac_debian12.sh
 #
-#   ./install_telemac_debian12.sh --root "$HOME/opt" --tag v9.1.1
+#   ./install_telemac_debian12.sh --root "$HOME/opt" --tag v9.1.2
 #   ./install_telemac_debian12.sh --salome-tar ~/Downloads/SALOME-9.15.0.tar.gz
 #   ./install_telemac_debian12.sh --salome-tar SALOME-9.15.0.tar.gz --salome-md5 SALOME-9.15.0.tar.gz.md5
 #
@@ -197,7 +199,7 @@ Usage: $0 [options]
 
 Options:
   --root DIR             Installation root directory (default: \$HOME/opt)
-  --tag TAG              TELEMAC git tag or branch to checkout (default: v9.1.1)
+  --tag TAG              TELEMAC git tag or branch to checkout (default: v9.1.2)
   --repo URL             TELEMAC git repository URL
                          (default: https://gitlab.pam-retd.fr/otm/telemac-mascaret.git)
 
@@ -219,7 +221,7 @@ EOF
 
 # Defaults
 ROOT_DIR="${ROOT_DIR:-$HOME/opt}"
-TELEMAC_TAG="${TELEMAC_TAG:-v9.1.1}"
+TELEMAC_TAG="${TELEMAC_TAG:-v9.1.2}"
 TELEMAC_REPO="${TELEMAC_REPO:-https://gitlab.pam-retd.fr/otm/telemac-mascaret.git}"
 
 SALOME_TAR="${SALOME_TAR:-}"
@@ -304,7 +306,7 @@ apt_install_deps_telemac() {
     openmpi-bin libopenmpi-dev \
     libhdf5-dev hdf5-tools \
     libmedc-dev libmed-dev libmedimport-dev libmed-tools \
-    libmetis-dev libparmetis-dev \
+    libmetis-dev \
     libmumps-dev libscalapack-openmpi-dev \
     libblas-dev liblapack-dev \
     wget curl
