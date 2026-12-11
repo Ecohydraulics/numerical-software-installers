@@ -25,6 +25,12 @@
 # Installs:
 #   1. TELEMAC and dependencies (default tag: v9.1.2)
 #   2. (Optionally) SALOME into ROOT_DIR/salome, with MED libraries wired into TELEMAC
+#   3. aXqua's changes to TELEMAC v9.1.2 (telemac-axqua/axqua-fv-v9.1.2.patch): finite
+#      volumes with every turbulence model and wall friction, kernels for the GPU
+#   4. A second build for an NVIDIA or AMD graphics card, when the card and a compiler
+#      for it (NVIDIA HPC SDK, AMD amdflang) are found. TELEMAC still computes on the
+#      processor cores, in parallel, unless its environment script for the GPU is used.
+#   --stock installs TELEMAC as released; --no-gpu leaves out the build for the GPU.
 #
 # Usage examples:
 #   chmod +x install_telemac_debian12.sh
@@ -50,6 +56,23 @@ set -euo pipefail
 log()  { echo "[*] $*"; }
 warn() { echo "[WARN] $*" >&2; }
 die()  { echo "[ERROR] $*" >&2; exit 1; }
+
+# aXqua's changes to TELEMAC and the build for the GPU, shared with the other TELEMAC
+# installer (telemac-axqua/axqua_telemac.sh). Without that file next to this folder,
+# TELEMAC is installed as released.
+_AXQUA_HELPER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/telemac-axqua/axqua_telemac.sh"
+if [ -f "${_AXQUA_HELPER}" ]; then
+  # shellcheck source=../telemac-axqua/axqua_telemac.sh
+  source "${_AXQUA_HELPER}"
+else
+  warn "${_AXQUA_HELPER} not found: TELEMAC is installed as released, without aXqua's changes."
+  STOCK=1; GPU_ONLY=0; AXQUA_SHIFT=0
+  axqua_usage() { :; }
+  axqua_parse_arg() { AXQUA_SHIFT=0; }
+  axqua_apply_patch() { :; }
+  axqua_build_gpu() { :; }
+  axqua_report() { :; }
+fi
 
 # Avoid foreign Python setups during TELEMAC CMake configuration/runtime.
 unset PYTHONHOME
@@ -217,6 +240,7 @@ Typical flow:
   2. Run this script with --salome-tar (and optionally --salome-md5).
   3. Source pysource.debian12.sh and use TELEMAC with MED support if SALOME is present.
 EOF
+  axqua_usage
 }
 
 # Defaults
@@ -278,7 +302,9 @@ parse_args() {
         exit 0
         ;;
       *)
-        die "Unknown argument: $1"
+        axqua_parse_arg "$@"
+        [ "$AXQUA_SHIFT" -gt 0 ] || die "Unknown argument: $1"
+        shift $((AXQUA_SHIFT - 1))
         ;;
     esac
     shift
@@ -883,6 +909,16 @@ main() {
 
   parse_args "$@"
 
+  if [ "$GPU_ONLY" -eq 1 ]; then
+    local home="${ROOT_DIR}/telemac-mascaret"
+    [ -d "${home}/sources" ] || die "--gpu-only needs an installation in ${home}"
+    [ "$GPU_MODE" != off ] || die "--gpu-only and --gpu off contradict each other"
+    log "Building only the GPU variant of the installation in ${home} ..."
+    axqua_build_gpu "$(cd "${home}" && pwd)" "$BUILD_CFG_NAME" "debian12"
+    axqua_report
+    return 0
+  fi
+
   log "Installation root:     $ROOT_DIR"
   log "TELEMAC repository:    $TELEMAC_REPO"
   log "TELEMAC tag/branch:    $TELEMAC_TAG"
@@ -899,6 +935,7 @@ main() {
 
   local HOMETEL
   HOMETEL="$(cd "${ROOT_DIR}/telemac-mascaret" && pwd)"
+  axqua_apply_patch "$HOMETEL" "$TELEMAC_TAG"
 
   # Assemble the private MED prefix (sets MED_ENABLED) BEFORE generating the
   # environment script and building, so build_telemac.py can find MED via
@@ -906,6 +943,9 @@ main() {
   setup_med_root "$HOMETEL"
   create_pysource "$HOMETEL"
   run_compile "$HOMETEL"
+  if [ "$SKIP_COMPILE" -eq 0 ]; then
+    axqua_build_gpu "$HOMETEL" "$BUILD_CFG_NAME" "debian12"
+  fi
 
   log "Installation finished."
   echo
@@ -923,6 +963,7 @@ main() {
     echo "  sudo apt-get install libmedc-dev libmed-dev libmedimport-dev libmed-tools"
     echo "  ./telemac_debian12_installer.sh --skip-apt   # re-runs setup + build"
   fi
+  axqua_report
 }
 
 main "$@"
