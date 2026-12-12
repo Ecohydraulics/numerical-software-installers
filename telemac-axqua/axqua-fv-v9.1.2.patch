@@ -1,9 +1,9 @@
 aXqua's changes to TELEMAC v9.1.2: finite volumes with every turbulence model and with
 wall friction, the finite-volume kernels on the GPU (OpenMP offload, NVIDIA and AMD), a
-partition-independent TBORD, and the build of TELEMAC with nvfortran and amdflang.
+partition-independent TBORD, the tracer limiter of parallel runs, and the build of TELEMAC with nvfortran and amdflang.
 
 Base: TELEMAC v9.1.2 (https://gitlab.pam-retd.fr/otm/telemac-mascaret, tag v9.1.2)
-Made from: branch axqua-fv at 887492d46e95, with
+Made from: branch axqua-fv at c5285f878f2e, with
   git diff --binary --full-index v9.1.2 axqua-fv -- CMakeLists.txt sources scripts
 (the example case and the manual pages of the backported k-epsilon commits are left out)
 Apply in the folder of a v9.1.2 checkout with:  git apply <this file>
@@ -18,6 +18,7 @@ Commits:
   2e1d7c69e [FV] GPU kernels only together with the flux kernel; truthful processor mode
   84e43ca25 [FV] Wall friction in the finite volume kernel of TELEMAC-2D
   887492d46 [3D] TBORD takes the speed at the wall node, also in parallel
+  c5285f878 [FV] FLUX_TRAC: the limiter term of the second node once on subdomain interface edges
 
 TELEMAC is free software under the GNU General Public License v3 (GPL-3.0); so are these
 changes. No warranty.
@@ -929,7 +930,7 @@ index 771cedb598ac65e2a5c9330e6f5319b9ec01514b..83f01e67fddf4bf402234fbb4bb7a9b6
          ENDIF
  !           -----
 diff --git a/sources/telemac2d/flux_trac.f b/sources/telemac2d/flux_trac.f
-index f932a58738f0734b912f79eb749279f9f6090fbe..7537a17a0a24aef5e4719dae2bc5e42f9c6be010 100644
+index f932a58738f0734b912f79eb749279f9f6090fbe..8a25ed06a3c484da586ad364c3727712f543bde7 100644
 --- a/sources/telemac2d/flux_trac.f
 +++ b/sources/telemac2d/flux_trac.f
 @@ -1,28 +1,34 @@
@@ -1092,7 +1093,21 @@ index f932a58738f0734b912f79eb749279f9f6090fbe..7537a17a0a24aef5e4719dae2bc5e42f
  !
  !     *****************************
  !     REBUILDS 2ND ORDER FOR TRACER
-@@ -342,10 +366,10 @@
+@@ -245,13 +269,6 @@
+      &                   DEMI*AIRST(2,NSG)*HC(2,NSG)*DST_MT(2,NSG)
+               ELSE
+                 DSM_MT(NUBO2) = DSM_MT(NUBO2) -
+-     &                   DEMI*AIRST(2,NSG)*HC(2,NSG)*DST_MT(2,NSG)
+-              ENDIF
+-              IF(DST_MT(2,NSG).GE.0.D0) THEN
+-                DSP_MT(NUBO2) = DSP_MT(NUBO2) +
+-     &                   DEMI*AIRST(2,NSG)*HC(2,NSG)*DST_MT(2,NSG)
+-              ELSE
+-                DSM_MT(NUBO2) = DSM_MT(NUBO2) -
+      &                   DEMI*AIRST(2,NSG)*HC(2,NSG)*DST_MT(2,NSG)
+               ENDIF
+             ELSE ! NO PARALLELILSM OR NO INTERFACE EDGE
+@@ -342,10 +359,10 @@
                ENDIF
              ENDIF
  !
@@ -1106,7 +1121,7 @@ index f932a58738f0734b912f79eb749279f9f6090fbe..7537a17a0a24aef5e4719dae2bc5e42f
  !
              IF (FLU11.GE.0.) THEN
                IF(SORDER.EQ.2) THEN
-@@ -359,60 +383,53 @@
+@@ -359,60 +376,53 @@
                FLU41 =  UAS42 * FLU11
              ENDIF
  !
